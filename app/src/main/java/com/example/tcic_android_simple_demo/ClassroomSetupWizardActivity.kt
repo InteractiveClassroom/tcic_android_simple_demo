@@ -21,6 +21,18 @@ import com.qcloudclass.tcic.TCICHeaderComponentConfig
 import com.qcloudclass.tcic.TCICMainViewComponentConfig
 import com.qcloudclass.tcic.TCICManager
 import com.qcloudclass.tcic.TCICMembersComponentConfig
+import com.qcloudclass.tcic.TCICMessageComponentConfig
+import com.qcloudclass.tcic.TCICLayoutConfig
+import com.qcloudclass.tcic.NativeViewCreator
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import android.graphics.drawable.GradientDrawable
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.view.Gravity
+import android.view.WindowManager
+import com.qcloudclass.tcic.ComponentConfig
+import com.qcloudclass.tcic.LandscapeLayoutConfig
+import com.qcloudclass.tcic.PortraitLayoutConfig
 import kotlinx.coroutines.*
 
 class ClassroomSetupWizardActivity : AppCompatActivity() {
@@ -82,9 +94,20 @@ class ClassroomSetupWizardActivity : AppCompatActivity() {
         // 设置UI事件回调，监听按钮点击（如横竖屏切换按钮）
         TCICManager.setUIEventCallback { eventName, widgetId, data ->
             Log.d("TCIC", "Received UI Event: $eventName, widgetId: $widgetId")
-            if (eventName == "switchLayoutOrientation") {
-                // 调用SDK方法切换横竖屏
-                TCICManager.switchLayoutOrientation()
+            when (eventName) {
+                "switchLayoutOrientation" -> {
+                    TCICManager.switchLayoutOrientation()
+                }
+                "openMorePanel" -> {
+                    runOnUiThread { showMorePanel() }
+                }
+                "openSharePanel" -> {
+                    runOnUiThread { showShareBottomSheet() }
+                }
+                "openFeedbackDialog" -> {
+                    runOnUiThread { showFeedbackDialog() }
+                }
+
             }
         }
         
@@ -531,6 +554,50 @@ class ClassroomSetupWizardActivity : AppCompatActivity() {
         headerComponentConfig.isShowQuitButton = false
         headerComponentConfig.isShowLeftQuitButton = true
         headerComponentConfig.portraitHeaderLayout = 0
+        // Header 尾部追加三个点更多按钮
+        headerComponentConfig.headerActionsTailBuilderJson = """
+        {
+          "widget": "Touchable",
+          "id": "header_more_button",
+          "onClick": "openMorePanel",
+          "child": {
+            "widget": "Box",
+            "width": 32,
+            "height": 32,
+            "alignment": "center",
+            "background": "#00000000",
+            "child": {
+              "widget": "Icon",
+              "icon": "more_vert",
+              "size": 20,
+              "color": "#CFD4E5"
+            }
+          }
+        }
+        """.trimIndent()
+
+        // 消息输入区上方追加三个点更多按钮
+        val messageComponentConfig = TCICMessageComponentConfig()
+        messageComponentConfig.inputExtraActionsBuilderJson = """
+        {
+          "widget": "Touchable",
+          "id": "message_more_button",
+          "onClick": "openMorePanel",
+          "child": {
+            "widget": "Box",
+            "width": 20,
+            "height": 20,
+            "alignment": "center",
+            "background": "#00000000",
+            "child": {
+              "widget": "Icon",
+              "icon": "more_vert",
+              "size": 20,
+              "color": "#CFD4E5"
+            }
+          }
+        }
+        """.trimIndent()
 
         val config = TCICConfig(
             info.token,
@@ -538,6 +605,7 @@ class ClassroomSetupWizardActivity : AppCompatActivity() {
             info.userId,
         )
         config.headerComponentConfig = headerComponentConfig
+        config.messageComponentConfig = messageComponentConfig
 
         // 设置basicConfig - 与iOS保持一致
         val basicConfig = TCICBasicConfig(
@@ -656,6 +724,55 @@ class ClassroomSetupWizardActivity : AppCompatActivity() {
         val memberListComponentConfig = TCICMembersComponentConfig();
         memberListComponentConfig.teacherRoleBackgroundColor = "#ff0000";
         config.membersComponentConfig = memberListComponentConfig;
+
+        // 注册评价按钮的 NativeViewCreator
+        TCICManager.registerNativeViewCreator("rating_button_view") { context, id, args ->
+            TextView(context).apply {
+                text = "评"
+                setTextColor(Color.WHITE)
+                textSize = 18f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                elevation = 8f
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor("#0B4DFF"))
+                }
+                setOnClickListener { showRatingDialog() }
+            }
+        }
+
+        // 配置可拖拽评价按钮（右下角浮层）
+        val layoutConfig = TCICLayoutConfig()
+
+        val portraitConfig = PortraitLayoutConfig()
+        val customComponent = ComponentConfig()
+        customComponent.floating = true;
+        customComponent.draggable = true;
+        customComponent.dragSnapToEdge = true
+        customComponent.width = 52.0
+        customComponent.height = 52.0
+        customComponent.right = 16.0
+        customComponent.bottom = 80.0
+        customComponent.viewType = "rating_button_view"
+        portraitConfig.componentConfig = mapOf("custom2" to customComponent)
+        layoutConfig.portraitLayoutConfig = portraitConfig
+
+        val landscapeConfig = LandscapeLayoutConfig()
+        val customComponentLandscape = ComponentConfig()
+        customComponentLandscape.floating = true
+        customComponentLandscape.draggable = true
+        customComponentLandscape.dragSnapToEdge = true
+        customComponentLandscape.width = 52.0
+        customComponentLandscape.height = 52.0
+        customComponentLandscape.right = 16.0
+        customComponentLandscape.bottom = 80.0
+        customComponentLandscape.viewType = "rating_button_view"
+        landscapeConfig.componentConfig = mapOf("custom2" to customComponentLandscape)
+        layoutConfig.landscapeLayoutConfig = landscapeConfig
+
+        config.layoutConfig = layoutConfig
+
         TCICManager.setConfig(config)
         val intent = TCICManager.getTCICIntent(this)
         startActivity(intent)
@@ -720,6 +837,235 @@ class ClassroomSetupWizardActivity : AppCompatActivity() {
 
     private fun showSuccessMessage(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    // 从右侧弹出更多面板
+    private fun showMorePanel() {
+        val tcicActivity = TCICManager.getTCICActivity() ?: return
+        val dialog = android.app.Dialog(tcicActivity)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        
+        val layout = LinearLayout(tcicActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#2B2F3A"))
+            setPadding(0, 48, 0, 48)
+        }
+
+        // 标题
+        val title = TextView(tcicActivity).apply {
+            text = "更多"
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(48, 0, 48, 32)
+        }
+        layout.addView(title)
+
+        // 分割线
+        val divider = View(tcicActivity).apply {
+            setBackgroundColor(Color.parseColor("#3D4152"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 1
+            )
+        }
+        layout.addView(divider)
+
+        // 按钮项
+        val items = listOf(
+            Triple("收藏", android.R.drawable.btn_star_big_on, "favorite"),
+            Triple("分享", android.R.drawable.ic_menu_share, "share"),
+            Triple("反馈", android.R.drawable.ic_menu_edit, "feedback")
+        )
+
+        for ((label, iconRes, action) in items) {
+            val row = LinearLayout(tcicActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(48, 32, 48, 32)
+                isClickable = true
+                isFocusable = true
+                setBackgroundResource(android.R.drawable.list_selector_background)
+            }
+
+            val icon = ImageView(tcicActivity).apply {
+                setImageResource(iconRes)
+                setColorFilter(Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(56, 56).apply {
+                    marginEnd = 32
+                }
+            }
+            row.addView(icon)
+
+            val text = TextView(tcicActivity).apply {
+                this.text = label
+                setTextColor(Color.WHITE)
+                textSize = 16f
+            }
+            row.addView(text)
+
+            row.setOnClickListener {
+                dialog.dismiss()
+                when (action) {
+                    "favorite" -> {
+                        Toast.makeText(tcicActivity, "已收藏", Toast.LENGTH_SHORT).show()
+                    }
+                    "share" -> showShareBottomSheet()
+                    "feedback" -> showFeedbackDialog()
+                }
+            }
+
+            layout.addView(row)
+        }
+
+        dialog.setContentView(layout)
+        dialog.window?.apply {
+            setLayout(
+                (tcicActivity.resources.displayMetrics.widthPixels * 0.65).toInt(),
+                WindowManager.LayoutParams.MATCH_PARENT
+            )
+            setGravity(Gravity.END)
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setWindowAnimations(android.R.style.Animation_Dialog)
+        }
+        dialog.show()
+    }
+
+    // 底部弹窗 - 分享
+    private fun showShareBottomSheet() {
+        val tcicActivity = TCICManager.getTCICActivity() ?: return
+        val dialog = BottomSheetDialog(tcicActivity)
+
+        val layout = LinearLayout(tcicActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#2B2F3A"))
+            setPadding(48, 36, 48, 48)
+        }
+
+        val title = TextView(tcicActivity).apply {
+            text = "分享"
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, 24)
+        }
+        layout.addView(title)
+
+        val content = TextView(tcicActivity).apply {
+            text = "分享功能即将上线，敬请期待..."
+            setTextColor(Color.parseColor("#A0A4B0"))
+            textSize = 14f
+            setPadding(0, 16, 0, 48)
+        }
+        layout.addView(content)
+
+        val closeBtn = Button(tcicActivity).apply {
+            text = "关闭"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#0B4DFF"))
+            setOnClickListener { dialog.dismiss() }
+        }
+        layout.addView(closeBtn)
+
+        dialog.setContentView(layout)
+        dialog.show()
+    }
+
+    // 中间弹窗 - 反馈
+    private fun showFeedbackDialog() {
+        val tcicActivity = TCICManager.getTCICActivity() ?: return
+        val dialog = android.app.Dialog(tcicActivity)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+
+        val layout = LinearLayout(tcicActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#2B2F3A"))
+            setPadding(48, 36, 48, 48)
+        }
+
+        val title = TextView(tcicActivity).apply {
+            text = "反馈"
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, 24)
+        }
+        layout.addView(title)
+
+        val content = TextView(tcicActivity).apply {
+            text = "反馈功能即将上线，敬请期待..."
+            setTextColor(Color.parseColor("#A0A4B0"))
+            textSize = 14f
+            setPadding(0, 16, 0, 48)
+        }
+        layout.addView(content)
+
+        val closeBtn = Button(tcicActivity).apply {
+            text = "关闭"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#0B4DFF"))
+            setOnClickListener { dialog.dismiss() }
+        }
+        layout.addView(closeBtn)
+
+        dialog.setContentView(layout)
+        dialog.window?.apply {
+            setLayout(
+                (tcicActivity.resources.displayMetrics.widthPixels * 0.8).toInt(),
+                WindowManager.LayoutParams.WRAP_CONTENT
+            )
+            setGravity(Gravity.CENTER)
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+        dialog.show()
+    }
+
+    // 中间弹窗 - 评价
+    private fun showRatingDialog() {
+        val tcicActivity = TCICManager.getTCICActivity() ?: return
+        val dialog = android.app.Dialog(tcicActivity)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+
+        val layout = LinearLayout(tcicActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#2B2F3A"))
+            setPadding(48, 36, 48, 48)
+        }
+
+        val title = TextView(tcicActivity).apply {
+            text = "课堂评价"
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, 24)
+        }
+        layout.addView(title)
+
+        val content = TextView(tcicActivity).apply {
+            text = "评价功能即将上线，敬请期待..."
+            setTextColor(Color.parseColor("#A0A4B0"))
+            textSize = 14f
+            setPadding(0, 16, 0, 48)
+        }
+        layout.addView(content)
+
+        val closeBtn = Button(tcicActivity).apply {
+            text = "关闭"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#0B4DFF"))
+            setOnClickListener { dialog.dismiss() }
+        }
+        layout.addView(closeBtn)
+
+        dialog.setContentView(layout)
+        dialog.window?.apply {
+            setLayout(
+                (tcicActivity.resources.displayMetrics.widthPixels * 0.8).toInt(),
+                WindowManager.LayoutParams.WRAP_CONTENT
+            )
+            setGravity(Gravity.CENTER)
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+        dialog.show()
     }
 }
 
