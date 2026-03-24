@@ -113,7 +113,84 @@ class ClassroomSetupWizardActivity : AppCompatActivity() {
         
         TCICManager.setCallback(object : TCICManager.TCICCallback {
             override fun onClassEnded() {
-                // 课堂结束
+                // 课堂结束（使用内置弹窗时触发，当 onClassEndDialogRequested 已设置时此处不会触发）
+            }
+
+            override fun onClassEndDialogRequested(closeClass: Runnable) {
+                // 课堂结束，SDK 不弹内置弹窗，由业务方自定义处理
+                // 使用 TCICManager.getTCICActivity() 获取课堂页面 Context，确保弹窗显示在课堂内
+                val tcicActivity = TCICManager.getTCICActivity() ?: return
+                runOnUiThread {
+                    val dialog = android.app.Dialog(tcicActivity)
+                    dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+                    dialog.setCancelable(false)
+
+                    val layout = LinearLayout(tcicActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setBackgroundColor(Color.parseColor("#2B2F3A"))
+                        setPadding(48, 36, 48, 48)
+                    }
+
+                    val title = TextView(tcicActivity).apply {
+                        text = "课堂已结束"
+                        setTextColor(Color.WHITE)
+                        textSize = 18f
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        setPadding(0, 0, 0, 24)
+                    }
+                    layout.addView(title)
+
+                    val content = TextView(tcicActivity).apply {
+                        text = "感谢您的参与！请为本次课堂体验打分。"
+                        setTextColor(Color.parseColor("#A0A4B0"))
+                        textSize = 14f
+                        setPadding(0, 16, 0, 48)
+                    }
+                    layout.addView(content)
+
+                    val btnLayout = LinearLayout(tcicActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.END
+                    }
+
+                    val skipBtn = Button(tcicActivity).apply {
+                        text = "跳过"
+                        setTextColor(Color.WHITE)
+                        setBackgroundColor(Color.parseColor("#3A3E4A"))
+                        setOnClickListener {
+                            dialog.dismiss()
+                            closeClass.run()
+                        }
+                    }
+                    btnLayout.addView(skipBtn, LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = 16 })
+
+                    val submitBtn = Button(tcicActivity).apply {
+                        text = "提交评价"
+                        setTextColor(Color.WHITE)
+                        setBackgroundColor(Color.parseColor("#0B4DFF"))
+                        setOnClickListener {
+                            dialog.dismiss()
+                            closeClass.run()
+                        }
+                    }
+                    btnLayout.addView(submitBtn)
+
+                    layout.addView(btnLayout)
+
+                    dialog.setContentView(layout)
+                    dialog.window?.apply {
+                        setLayout(
+                            (tcicActivity.resources.displayMetrics.widthPixels * 0.8).toInt(),
+                            WindowManager.LayoutParams.WRAP_CONTENT
+                        )
+                        setGravity(Gravity.CENTER)
+                        setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                    }
+                    dialog.show()
+                }
             }
 
             override fun onClassStarted() {
@@ -129,14 +206,14 @@ class ClassroomSetupWizardActivity : AppCompatActivity() {
             override fun afterExitedClass() {
                 runOnUiThread {
                     Toast.makeText(this@ClassroomSetupWizardActivity, "已退出课堂，关闭页面", Toast.LENGTH_SHORT).show()
-                    TCICManager.closeTCICActivity()
+//                    TCICManager.closeTCICActivity()
                 }
             }
 
             override fun onJoinedClassFailed() {
                 runOnUiThread {
                     Toast.makeText(this@ClassroomSetupWizardActivity, "加入课堂失败", Toast.LENGTH_SHORT).show()
-                    TCICManager.closeTCICActivity()
+//                    TCICManager.closeTCICActivity()
                 }
             }
 

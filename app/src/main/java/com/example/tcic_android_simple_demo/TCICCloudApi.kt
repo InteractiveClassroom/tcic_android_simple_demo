@@ -64,7 +64,7 @@ object TCICCloudApi {
         val action = "CreateRoom"
         val params = JSONObject().apply {
             put("SdkAppId", appId)
-            put("Name", "Demo Room ${SimpleDateFormat("HH:mm").format(Date())}")
+            put("Name", "Test Room")
             put("StartTime", System.currentTimeMillis() / 1000 + 60)
             put("EndTime", System.currentTimeMillis() / 1000 + 3600)
             put("TeacherId", teacherId)
